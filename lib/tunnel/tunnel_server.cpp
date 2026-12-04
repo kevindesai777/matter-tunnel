@@ -17,8 +17,9 @@
  *   0x02 SignedRequest      u32 counter, u16+payload, u16+client_sig
  *   0x03 SignedResponse     u32 counter, u16+payload, u16+device_sig
  *   0x04 ReplayReject       u32 device_floor
- *   0x05 RegisterClientKey  u16+client_pubkey
+ *   0x05 RegisterClientKey  u16+client_pubkey, u8[16] client_nonce
  *   0x06 RegisterAck        u16+stored_pubkey, u16+device_sig
+ *                           (sig covers client_nonce || stored_pubkey)
  *   0x07 AuthReject         (no key registered, bad signature, or window shut)
  *   0xFF Echo               bytes    (unsigned control condition for latency
  *                                     measurement; carries no authority)
@@ -359,22 +360,31 @@ size_t tunnel::ProcessRequest(const uint8_t *inData, size_t inLen, uint8_t *out,
 
 #if defined(CONFIG_TUNNEL_CLIENT_AUTH)
 	case kTypeRegisterClientKey: {
-		/* Layout: u8 type, u16 len + client_pubkey
+		/* Layout: u8 type, u16 len + client_pubkey, u8[16] client_nonce
 		 *
 		 * Accepted only while the physical-presence window is open. The
 		 * device echoes the key it actually stored, signed with its own
 		 * tunnel key, so a client can detect a hub that won a race - a
 		 * silent failure would otherwise leave the client believing it
-		 * had registered successfully. */
+		 * had registered successfully.
+		 *
+		 * The signature also covers the client's nonce. Without it the ack
+		 * for a given key never changes, so a hub that saved one could
+		 * replay it when the client registers that key again, after
+		 * registering its own key in the window. The nonce is fixed-length
+		 * and precedes the key in the preimage, so the two cannot be
+		 * re-split. A request without exactly 16 nonce bytes is refused:
+		 * there is no nonce-less form to fall back to. */
 		if (in.size() < 3) {
 			*reject = tunnel::Reject::InvalidCommand;
 			return 0;
 		}
 		const size_t keyLen = (static_cast<size_t>(in.data()[1]) << 8) | in.data()[2];
-		if (in.size() < 3 + keyLen) {
+		if (in.size() != 3 + keyLen + tunnel::kRegisterNonceLen) {
 			*reject = tunnel::Reject::InvalidCommand;
 			return 0;
 		}
+		const uint8_t *nonce = in.data() + 3 + keyLen;
 
 		if (!EnsureBundle()) {
 			*reject = tunnel::Reject::Failure;
@@ -391,12 +401,22 @@ size_t tunnel::ProcessRequest(const uint8_t *inData, size_t inLen, uint8_t *out,
 			return 1;
 		}
 
-		/* Sign the stored key so the client can verify what was recorded. */
+		/* Sign nonce || stored key, so the client can verify what was
+		 * recorded and that this ack answers its own request. */
 		const ByteSpan stored = store.Key();
+		uint8_t body[tunnel::kRegisterNonceLen + 32];
+		if (stored.size() > sizeof(body) - tunnel::kRegisterNonceLen) {
+			*reject = tunnel::Reject::Failure;
+			return 0;
+		}
+		memcpy(body, nonce, tunnel::kRegisterNonceLen);
+		memcpy(body + tunnel::kRegisterNonceLen, stored.data(), stored.size());
+
 		static uint8_t pre[256];
 		MutableByteSpan preSpan(pre);
-		if (tunnel::BuildPreimage(tunnel::kDirResponse, 0,
-					  ByteSpan(gDevicePub, gDevicePubLen), stored,
+		if (tunnel::BuildPreimage(tunnel::kDirRegisterAck, 0,
+					  ByteSpan(gDevicePub, gDevicePubLen),
+					  ByteSpan(body, tunnel::kRegisterNonceLen + stored.size()),
 					  preSpan) != CHIP_NO_ERROR) {
 			*reject = tunnel::Reject::Failure;
 			return 0;

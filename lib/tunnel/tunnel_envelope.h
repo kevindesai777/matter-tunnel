@@ -38,6 +38,15 @@ namespace tunnel {
 constexpr uint8_t kDirRequest = 0x02;
 constexpr uint8_t kDirResponse = 0x03;
 
+/* The registration acknowledgement has its own direction value, so its
+ * signature can never be mistaken for a signed response, and so an ack signed
+ * by a 1.x device (which used kDirResponse, counter 0) never verifies as one. */
+constexpr uint8_t kDirRegisterAck = 0x06;
+
+/* Length of the client's registration nonce. 16 random bytes: a hub would need
+ * a saved ack for the exact nonce the client is about to pick. */
+constexpr size_t kRegisterNonceLen = 16;
+
 constexpr uint32_t kClusterId = 0xFFF1FC02;
 constexpr uint32_t kCommandId = 0xFFF10000;
 
