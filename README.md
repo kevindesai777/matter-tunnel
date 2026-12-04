@@ -111,8 +111,9 @@ bench showed link margin alone moving p50 by 6 ms and p99 by 64 ms.
 | Resulting image | 797,600 B of 974,698 B (81.83%) | 167,452 B of 256 KB (63.88%) |
 
 Measured against the unmodified application at 777,388 B and 163,868 B, same configuration,
-on 2026-08-20, on version 1.1.0. The 1.2.0 fail-closed storage fix adds 88 B of flash to the
-complete build (797,688 B) and no RAM. Every stage rebuilds from this tree;
+on 2026-08-20, on version 1.1.0. The 1.2.0 fail-closed storage fix and the 2.0.0 registration
+and factory-reset fixes add 204 B of flash between them to the complete build (797,804 B), and
+no RAM. Every stage rebuilds from this tree;
 `docs/REPRODUCING.md` has the commands.
 
 **The same component on a light bulb costs the same, to the byte.** `examples/light_bulb`

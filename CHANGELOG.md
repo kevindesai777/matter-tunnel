@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 (unreleased)
+## 2.0.0 (2026-12-04)
 
 Changes the registration messages, so a 1.x client cannot register with a 2.0.0 device, and
 moves the client key so that a factory reset clears it. See "Fixed in 2.0.0" in `SECURITY.md`.
@@ -19,6 +19,11 @@ moves the client key so that a factory reset clears it. See "Fixed in 2.0.0" in 
   every SDK factory-reset path erases. The replay ceiling stays where it was, at
   `tunnel/ceiling`, and survives a reset on purpose. A key stored by 1.x is deleted the
   first time the key store initialises, so upgraded devices need registering again.
+
+Both fixes were exercised on the nRF52840-DK. The bench controller cannot recommission over BLE,
+so the state after each factory reset was read from the settings partition over SWD, and the
+replay of a pre-reset command after re-registration was checked against the stored ceiling
+rather than sent live.
 
 The complete lock build grows by 116 B of flash, to 797,804 B, and RAM is unchanged.
 
