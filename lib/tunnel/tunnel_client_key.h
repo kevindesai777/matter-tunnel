@@ -37,7 +37,10 @@
  * the signed echo the client would believe it had succeeded.
  *
  * Outside the window, registration is refused. Replacing a registered key
- * therefore requires physical access, and a factory reset clears it.
+ * therefore requires physical access. A factory reset clears it: from 2.0.0
+ * the key is kept in Matter's key-value store, which every SDK factory-reset
+ * path erases (see tunnel_client_key.cpp). Up to 1.2.0 it was not, and the key
+ * survived a reset on builds without CONFIG_CHIP_FACTORY_RESET_ERASE_SETTINGS.
  *
  * SPDX-License-Identifier: Apache-2.0
  */

@@ -14,36 +14,34 @@
 #include <zephyr/settings/settings.h>
 
 #include <dk_buttons_and_leds.h>
+#include <platform/KeyValueStoreManager.h>
 
 using namespace chip;
 
 namespace tunnel {
 namespace {
 
-constexpr const char *kSettingsKey = "tunnel/clientkey";
+/* The key lives in Matter's own key-value store, which the SDK places under the
+ * settings subtree it erases on every factory-reset path: ScheduleFactoryReset(),
+ * the last-fabric-removed actions, and the full-NVS erase of
+ * CONFIG_CHIP_FACTORY_RESET_ERASE_SETTINGS. Up to 1.2.0 it was stored at the
+ * top-level settings key "tunnel/clientkey", which only the full-NVS erase
+ * reaches, so on the example builds a registered key survived a factory reset.
+ * All of those paths then reboot, which clears the copy in RAM, except the
+ * last-fabric ERASE_ONLY and ERASE_AND_PAIRING_START actions; under those two
+ * the old key stays in force until the next reboot.
+ *
+ * The replay ceiling deliberately stays outside that subtree (tunnel_replay.cpp):
+ * clearing it would let commands signed before the reset be replayed if the same
+ * client key were registered again. */
+constexpr const char *kKvsKey = "tunnel/clientkey";
+constexpr const char *kLegacySettingsKey = "tunnel/clientkey";
 
 /* Button 4 on the nRF52840 DK. Buttons 1-3 are taken by the upstream
  * application (commissioning/factory reset, lock toggle, DFU), so this handler
  * is additive: registered via dk_button_handler_add() rather than by modifying
  * the application, which keeps this component drop-in. */
 constexpr uint32_t kRegisterButtonMask = DK_BTN4_MSK;
-
-uint8_t gLoadedKey[32];
-size_t gLoadedLen = 0;
-
-int LoadCb(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg, void *param)
-{
-	(void)name;
-	(void)param;
-	if (len != sizeof(gLoadedKey)) {
-		return -EINVAL;
-	}
-	if (read_cb(cb_arg, gLoadedKey, sizeof(gLoadedKey)) != (ssize_t)sizeof(gLoadedKey)) {
-		return -EIO;
-	}
-	gLoadedLen = sizeof(gLoadedKey);
-	return 0;
-}
 
 void ButtonHandler(uint32_t button_state, uint32_t has_changed)
 {
@@ -67,15 +65,31 @@ ClientKeyStore &GetClientKeyStore()
 
 CHIP_ERROR ClientKeyStore::Init()
 {
-	gLoadedLen = 0;
+	using chip::DeviceLayer::PersistedStorage::KeyValueStoreMgr;
 
+	/* A key registered under 1.2.0 or earlier sits outside the erased
+	 * subtree. It is deleted rather than migrated: it may be one that a
+	 * factory reset should already have removed, and 2.0 clients must
+	 * register again anyway for the new acknowledgement. */
 	if (settings_subsys_init() == 0) {
-		settings_load_subtree_direct(kSettingsKey, LoadCb, nullptr);
+		(void)settings_delete(kLegacySettingsKey);
 	}
 
-	if (gLoadedLen == sizeof(mKey)) {
-		memcpy(mKey, gLoadedKey, sizeof(mKey));
+	uint8_t loaded[sizeof(mKey)];
+	size_t loadedLen = 0;
+	CHIP_ERROR err = KeyValueStoreMgr().Get(kKvsKey, loaded, sizeof(loaded), &loadedLen);
+	if (err == CHIP_NO_ERROR && loadedLen != sizeof(mKey)) {
+		err = CHIP_ERROR_INTEGRITY_CHECK_FAILED;
+	}
+	if (err == CHIP_NO_ERROR) {
+		memcpy(mKey, loaded, sizeof(mKey));
 		mKeyLen = sizeof(mKey);
+	} else if (err != CHIP_ERROR_PERSISTED_STORAGE_VALUE_NOT_FOUND) {
+		/* Unreadable is treated as unregistered, which refuses every
+		 * signed command until a key is registered again. */
+		ChipLogError(Zcl, "tunnel-clientkey: stored key unreadable (%" CHIP_ERROR_FORMAT
+				  "); treating as unregistered",
+			     err.Format());
 	}
 
 	dk_button_handler_add(&gButtonHandler);
@@ -114,10 +128,12 @@ CHIP_ERROR ClientKeyStore::Register(const ByteSpan &key)
 	/* Flash first, RAM after, as the replay ceiling does. If the write
 	 * fails, the RAM key stays the one on flash; otherwise a reboot would
 	 * quietly bring back the previous key. */
-	int rc = settings_save_one(kSettingsKey, key.data(), sizeof(mKey));
-	if (rc != 0) {
-		ChipLogError(Zcl, "tunnel-clientkey: persist failed (%d); key not registered",
-			     rc);
+	const CHIP_ERROR err = chip::DeviceLayer::PersistedStorage::KeyValueStoreMgr().Put(
+		kKvsKey, key.data(), sizeof(mKey));
+	if (err != CHIP_NO_ERROR) {
+		ChipLogError(Zcl, "tunnel-clientkey: persist failed (%" CHIP_ERROR_FORMAT
+				  "); key not registered",
+			     err.Format());
 		return CHIP_ERROR_PERSISTED_STORAGE_FAILED;
 	}
 
