@@ -29,6 +29,9 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.24443843
     description: Version DOI for v1.2.0
+  - type: doi
+    value: 10.5281/zenodo.24844150
+    description: Version DOI for v2.0.0
 keywords:
   - Matter
   - Thread
