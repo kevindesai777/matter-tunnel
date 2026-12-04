@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.0.0 (unreleased)
+
+Changes the registration messages, so a 1.x client cannot register with a 2.0.0 device, and
+moves the client key so that a factory reset clears it. See "Fixed in 2.0.0" in `SECURITY.md`.
+
+### Fixed
+
+- **RegisterAck replay ([#3](https://github.com/kevindesai777/matter-tunnel/issues/3)).**
+  `RegisterClientKey` (`0x05`) now carries a 16-byte client nonce after the key:
+  `u16 + client_pubkey, u8[16] client_nonce`. The device signs `client_nonce || stored_pubkey`
+  under a new direction value, `kDirRegisterAck` (`0x06`), instead of signing the stored key
+  alone as a counter-0 response. A request without exactly 16 nonce bytes gets
+  `INVALID_COMMAND`, so there is no nonce-less form for a hub to fall back to. The
+  `RegisterAck` (`0x06`) layout is unchanged; only what its signature covers changed.
+- **Client key survived a factory reset ([#4](https://github.com/kevindesai777/matter-tunnel/issues/4)).**
+  The key moves from the settings key `tunnel/clientkey` to Matter's key-value store, which
+  every SDK factory-reset path erases. The replay ceiling stays where it was, at
+  `tunnel/ceiling`, and survives a reset on purpose. A key stored by 1.x is deleted the
+  first time the key store initialises, so upgraded devices need registering again.
+
+The complete lock build grows by 116 B of flash, to 797,804 B, and RAM is unchanged.
+
+### Added
+
+- `tools/register_client_key.py`: builds the registration request with a fresh nonce,
+  checks the acknowledgement against it, and builds a signed request for manual checks.
+
 ## 1.2.0 (2026-11-22)
 
 Fails closed when flash storage fails. Earlier versions failed open in the replay guard and

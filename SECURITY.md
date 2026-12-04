@@ -56,7 +56,14 @@ offers. This repository wires it to Button 4 on the nRF52840-DK, in
 The registration message still travels through the hub. While the 60-second window
 is open, a hostile hub can drop the client's key and register its own. The device
 answers with the key it stored, signed with its tunnel key, so the client can detect
-the substitution but cannot prevent it.
+the substitution but cannot prevent it. The signature also covers a random nonce the
+client sends with its request, so the hub cannot answer with an acknowledgement saved
+from an earlier registration (from 2.0.0; see below). `tools/register_client_key.py`
+is the reference client check.
+
+A registered key can be replaced only inside a new window, and a factory reset clears
+it (from 2.0.0; see below). The replay ceiling is not cleared, so commands signed before
+a reset stay rejected if the same client key is registered again.
 
 Physical presence is the same assumption Matter's own commissioning makes, and it
 fails in the same circumstances: an attacker with physical access to the device can
@@ -91,6 +98,28 @@ device directly without touching the tunnel. Which operations travel only on the
 signed path is the manufacturer's decision. Taking an operation off the standard
 clusters withdraws it from every ecosystem's control, voice assistants and
 automations included, as well as from a hostile hub.
+
+## Fixed in 2.0.0
+
+- **A saved registration acknowledgement could be replayed ([#3](https://github.com/kevindesai777/matter-tunnel/issues/3)).**
+  Up to 1.2.0 the device signed its RegisterAck over a fixed preimage: counter 0 and the
+  stored key, nothing from the request. A hub that had kept the ack from an earlier
+  registration of key K could, when the client registered K again, drop the request,
+  register its own key in the window and return the saved ack. Every check the client
+  could make passed, and the device then trusted the hub's key. From 2.0.0 the client
+  sends a 16-byte random nonce in RegisterClientKey, the device signs the nonce with the
+  stored key under its own direction value, and the client rejects an ack that does not
+  verify against its own nonce. The nonce-less request is no longer accepted.
+- **A factory reset did not clear the client key ([#4](https://github.com/kevindesai777/matter-tunnel/issues/4)).**
+  The key was stored at the settings key `tunnel/clientkey`. On builds without
+  `CONFIG_CHIP_FACTORY_RESET_ERASE_SETTINGS`, which includes the examples here because
+  they keep the DAC private key in PSA ITS, the SDK's factory reset deletes only Matter's
+  own settings subtree, so the key survived and the next owner's device still accepted
+  commands signed by the previous client. From 2.0.0 the key is kept in Matter's
+  key-value store, which every SDK factory-reset path erases. A key registered under an
+  earlier version is deleted at first use and must be registered again.
+
+Both were found in a code review of 1.2.0.
 
 ## Fixed in 1.2.0
 

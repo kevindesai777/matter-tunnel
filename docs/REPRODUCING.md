@@ -174,8 +174,27 @@ physical presence:
 
 ```bash
 openssl genpkey -algorithm ed25519 -out client_key.pem
-# then press Button 4 on the DK to register the client public key
+python3 tools/register_client_key.py request     # prints a nonce and the 0x05 payload
 ```
+
+Send one signed request first (any counter; it is refused with AuthReject `0x07`). The
+client key store initialises on that first request, and Button 4 does nothing before it.
+Then press Button 4 and, within 60 seconds, send the payload:
+
+```
+chip-tool any command-by-id 0xFFF1FC02 0xFFF10000 '{"0":"hex:<payload>"}' 1 1
+```
+
+Check the RegisterAck (`0x06`) against the nonce before trusting the registration:
+
+```bash
+python3 tools/register_client_key.py check --nonce <nonce> --response <response bytes>
+```
+
+`check` accepts chip-tool's `0x06, 0x00, ...` listing as printed. It needs the device's
+tunnel public key in `tunnel_pub.bin`, as the harness does. From 2.0.0 the ack signature
+covers the nonce, so an ack from a 1.x device fails this check; re-register after
+upgrading, because 2.0.0 deletes a key stored by an earlier version.
 
 ---
 
