@@ -325,6 +325,13 @@ if you mean the software generally.
 
 Machine-readable metadata is in [CITATION.cff](CITATION.cff).
 
+## Using it?
+
+If you build on matter-tunnel, port it to another device, or use it in a product or a
+study, please [open an issue](https://github.com/kevindesai777/matter-tunnel/issues/new)
+and say how. A few lines are enough. It shows us which parts people depend on, so later
+releases don't break them.
+
 ---
 
 ## Licence
